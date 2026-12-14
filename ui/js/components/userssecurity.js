@@ -1,5 +1,6 @@
 const UsersSecurity = {
     users: [], commands: [], runbooks: [], httpRequests: [], hosts: [], vncConnections: [], timezone: '', editing: null, auditPage: 1,
+    activeActionsMenu: null,
 
     // Create / Edit user dialog state. The form object is the source of truth; the inputs write to it.
     form: null,
@@ -31,6 +32,7 @@ const UsersSecurity = {
     escAttr(value) { return this.esc(value).replace(/"/g, '&quot;').replace(/'/g, '&#39;'); },
 
     async init() { this.render(); await this.load(); },
+    cleanup() { this.closeRowActionsMenu(); },
 
     render() {
         $('#mainContent').html(`<div class="page-header"><div><h2><i class="fas fa-users-cog me-2"></i>Users & Security</h2><p class="text-muted">Manage role-based access, sign-in policies, and the security audit trail.</p></div></div>
@@ -283,7 +285,69 @@ const UsersSecurity = {
         });
     },
 
-    renderUsers() { const rows=this.users.map(user=>{const policy=`${(user.allowed_ips||['*']).join(', ')} · ${(user.allowed_weekdays||[]).map(day=>day.slice(0,3)).join(', ')}${user.allowed_time_start?` · ${user.allowed_time_start}–${user.allowed_time_end}`:' · all day'}`;return `<tr><td><strong>${this.esc(user.username)}</strong><br><small>${user.totp_enrolled?'TOTP enrolled':'TOTP enrollment required'}${user.force_password_change?' · password change required':''}</small></td><td><span class="badge ${user.enabled?'bg-success':'bg-secondary'}">${user.enabled?'Enabled':'Disabled'}</span></td><td>${(user.command_ids||[]).length}</td><td>${(user.runbook_ids||[]).length}</td><td>${(user.http_request_ids||[]).length}</td><td>${(user.terminal_hosts||[]).length}</td><td>${(user.vnc_access||[]).length}</td><td><small>${this.esc(policy)}</small></td><td class="text-end"><div class="btn-group btn-group-sm"><button class="btn btn-outline-primary" onclick="UsersSecurity.openUser('${this.esc(user.username)}')">Edit</button><button class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown"></button><ul class="dropdown-menu dropdown-menu-end"><li><button class="dropdown-item" onclick="UsersSecurity.toggleUser('${this.esc(user.username)}',${!user.enabled})">${user.enabled?'Disable':'Enable'}</button></li><li><button class="dropdown-item" onclick="UsersSecurity.resetPassword('${this.esc(user.username)}')">Reset password</button></li><li><button class="dropdown-item" onclick="UsersSecurity.resetTOTP('${this.esc(user.username)}')">Reset TOTP</button></li><li><hr class="dropdown-divider"></li><li><button class="dropdown-item text-danger" onclick="UsersSecurity.deleteUser('${this.esc(user.username)}')">Delete</button></li></ul></div></td></tr>`}).join('');$('#securityUsersBody').html(rows||'<tr><td colspan="9" class="text-center py-5">No regular users configured.</td></tr>'); },
+    // Row actions menu. It is attached to <body> with fixed positioning (same pattern as the
+    // Commands, Hosts, RunBooks and HTTP Requests pages) because the table wrapper clips overflow.
+    toggleRowActions(trigger, username, event) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.activeActionsMenu && this.activeActionsMenu.trigger === trigger) { this.closeRowActionsMenu(); return; }
+        this.closeRowActionsMenu();
+        const user = this.users.find(item => item.username === username);
+        if (!user) return;
+        const menu = document.createElement('div');
+        menu.className = 'dropdown-menu show commands-actions-menu commands-actions-menu-portal';
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', `Actions for ${username}`);
+        const addItem = (icon, label, handler, className = 'dropdown-item') => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = className;
+            button.innerHTML = `<i class="fas ${icon}"></i><span>${label}</span>`;
+            button.addEventListener('click', () => { this.closeRowActionsMenu(); handler(); });
+            menu.appendChild(button);
+        };
+        if (user.enabled) addItem('fa-ban', 'Disable', () => this.toggleUser(username, false));
+        else addItem('fa-check', 'Enable', () => this.toggleUser(username, true));
+        addItem('fa-key', 'Reset password', () => this.resetPassword(username));
+        addItem('fa-mobile-alt', 'Reset TOTP', () => this.resetTOTP(username));
+        const divider = document.createElement('div');
+        divider.className = 'dropdown-divider';
+        menu.appendChild(divider);
+        addItem('fa-trash', 'Delete', () => this.deleteUser(username), 'dropdown-item text-danger');
+
+        const closeOnOutsideClick = e => { if (!menu.contains(e.target) && e.target !== trigger) this.closeRowActionsMenu(); };
+        const closeOnEscape = e => { if (e.key === 'Escape') { this.closeRowActionsMenu(); trigger.focus(); } };
+        const closeOnViewportChange = () => this.closeRowActionsMenu();
+        this.activeActionsMenu = { element: menu, trigger, closeOnOutsideClick, closeOnEscape, closeOnViewportChange };
+        trigger.setAttribute('aria-expanded', 'true');
+        document.body.appendChild(menu);
+        menu.style.visibility = 'hidden';
+        const triggerRect = trigger.getBoundingClientRect();
+        const menuRect = menu.getBoundingClientRect();
+        const left = Math.min(Math.max(8, triggerRect.right - menuRect.width), window.innerWidth - menuRect.width - 8);
+        const top = menuRect.height <= window.innerHeight - triggerRect.bottom - 8 ? triggerRect.bottom + 4 : Math.max(8, triggerRect.top - menuRect.height - 4);
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+        menu.style.visibility = 'visible';
+        document.addEventListener('click', closeOnOutsideClick);
+        document.addEventListener('keydown', closeOnEscape);
+        document.addEventListener('scroll', closeOnViewportChange, true);
+        window.addEventListener('resize', closeOnViewportChange);
+    },
+
+    closeRowActionsMenu() {
+        if (!this.activeActionsMenu) return;
+        const { element, trigger, closeOnOutsideClick, closeOnEscape, closeOnViewportChange } = this.activeActionsMenu;
+        this.activeActionsMenu = null;
+        document.removeEventListener('click', closeOnOutsideClick);
+        document.removeEventListener('keydown', closeOnEscape);
+        document.removeEventListener('scroll', closeOnViewportChange, true);
+        window.removeEventListener('resize', closeOnViewportChange);
+        trigger.setAttribute('aria-expanded', 'false');
+        element.remove();
+    },
+
+    renderUsers() { this.closeRowActionsMenu(); const rows=this.users.map(user=>{const policy=`${(user.allowed_ips||['*']).join(', ')} · ${(user.allowed_weekdays||[]).map(day=>day.slice(0,3)).join(', ')}${user.allowed_time_start?` · ${user.allowed_time_start}–${user.allowed_time_end}`:' · all day'}`;return `<tr><td><strong>${this.esc(user.username)}</strong><br><small>${user.totp_enrolled?'TOTP enrolled':'TOTP enrollment required'}${user.force_password_change?' · password change required':''}</small></td><td><span class="badge ${user.enabled?'bg-success':'bg-secondary'}">${user.enabled?'Enabled':'Disabled'}</span></td><td>${(user.command_ids||[]).length}</td><td>${(user.runbook_ids||[]).length}</td><td>${(user.http_request_ids||[]).length}</td><td>${(user.terminal_hosts||[]).length}</td><td>${(user.vnc_access||[]).length}</td><td><small>${this.esc(policy)}</small></td><td class="text-end"><div class="btn-group btn-group-sm"><button class="btn btn-outline-primary" onclick="UsersSecurity.openUser('${this.esc(user.username)}')">Edit</button><button class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split" type="button" data-username="${this.esc(user.username).replace(/"/g,'&quot;')}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${this.esc(user.username).replace(/"/g,'&quot;')}" onclick="UsersSecurity.toggleRowActions(this, this.dataset.username, event)"></button></div></td></tr>`}).join('');$('#securityUsersBody').html(rows||'<tr><td colspan="9" class="text-center py-5">No regular users configured.</td></tr>'); },
 
     // ---- Create / Edit user dialog ----
 
