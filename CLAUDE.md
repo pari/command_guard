@@ -469,7 +469,7 @@ Every CSS/JS include carries a version query (`?v=N`). When you change a file, b
 Current versions:
 - `/css/app.css`: v=57 in `index.html` and `vnc.html`; `login.html` still loads v=13 (bump it there too when login styling matters)
 - `/js/utils.js` 6, `/js/api.js` 27, `/js/auth.js` 2, `/js/router.js` 14, `/js/app.js` 5
-- `/js/components/`: overview 6, dashboard 7, status 11, hosts 19, commands 32, runbooks 14, httprequests 1, logs 8, pemfiles 7, backuprestore 3, variables 1, smtp 6, appsettings 8, userops 3, account 1, userssecurity 5, terminals 28, diskmonitor 2, remotedesktops 4
+- `/js/components/`: overview 6, dashboard 7, status 11, hosts 19, commands 32, runbooks 14, httprequests 1, logs 8, pemfiles 7, backuprestore 3, variables 1, smtp 6, appsettings 8, userops 3, account 1, userssecurity 6, terminals 28, diskmonitor 2, remotedesktops 4
 - `/js/title-flash-worker.js` v=1: loaded by `new Worker()` in `terminals.js`; bump it there
 - `/js/vnc-viewer.js` v=3: imported by `remotedesktops.js` and `vnc-popout.js`; bump it there. `/js/vnc-popout.js` v=3 in `vnc.html`
 - noVNC is versioned by its folder `novnc-1.7.0/` (its internal relative imports carry no query string)
